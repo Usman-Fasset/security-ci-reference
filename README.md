@@ -24,6 +24,46 @@ GHAS-feature mapping, the finding schema, and what we give up.
 agent runs it before handing off a patch; the `.husky/pre-commit` hook runs the
 fast secrets check on every commit.
 
+## Tools
+
+### Scanners
+
+| Tool | Version | Replaces (GHAS) | What it finds |
+|---|---|---|---|
+| [Gitleaks](https://github.com/gitleaks/gitleaks) | 8.30.1 | Secret Scanning | committed secrets / credentials |
+| [Semgrep OSS](https://github.com/semgrep/semgrep) | 1.168.0 | Code Scanning (CodeQL) | SAST — injection, unsafe APIs, etc. |
+| [OSV-Scanner](https://github.com/google/osv-scanner) | 2.4.0 | Dependabot alerts | vulnerable dependencies (via [osv.dev](https://osv.dev)) |
+| [Trivy](https://github.com/aquasecurity/trivy) | 0.71.2 | *(beyond GHAS)* | deps + secrets + **IaC/misconfig** |
+
+All scanner versions are **pinned** (binaries by version, `semgrep` via `pipx install semgrep==1.168.0`) so local and CI results match.
+
+**[Gitleaks](https://github.com/gitleaks/gitleaks)** — secret scanning.
+- Agent gate & PR gate: `gitleaks detect --source . --no-git --exit-code 1` — scans the working tree; any leak fails.
+- Pre-commit hook: `gitleaks protect --staged` — fast scan of staged changes only.
+- Deep scan: `gitleaks detect` over **full git history**.
+
+**[Semgrep OSS](https://github.com/semgrep/semgrep)** — static analysis (rules from the [Semgrep Registry](https://semgrep.dev/explore)).
+- Agent gate & PR gate (focused/fast): `--config p/security-audit --config p/owasp-top-ten --config p/expressjs --severity ERROR --error` — only high-severity rules can fail the build.
+- Deep scan (broad): adds `p/default`, `p/javascript`, `p/nodejs` — wider coverage, reported not enforced.
+
+**[OSV-Scanner](https://github.com/google/osv-scanner)** — dependency advisories from the open [OSV database](https://osv.dev).
+- Reads `pnpm-lock.yaml`; output is piped through [`.github/scripts/osv_gate.py`](.github/scripts/osv_gate.py), which fails **only on HIGH/CRITICAL**.
+- PR gate runs it **only when `package.json`/`pnpm-lock.yaml` change**; always on push and in the deep scan.
+
+**[Trivy](https://github.com/aquasecurity/trivy)** — multi-scanner, deep scan only.
+- `trivy fs . --scanners vuln,secret,misconfig` — its unique value is **misconfiguration / IaC scanning** (e.g. the `Dockerfile` root-user `DS-0002`), which the other three don't cover.
+
+### Supporting tooling
+
+| Tool | Link | How it's used |
+|---|---|---|
+| Dependabot | [docs](https://docs.github.com/en/code-security/dependabot) | weekly `npm` + `github-actions` update PRs ([`.github/dependabot.yml`](.github/dependabot.yml)); bumps the SHA-pinned action refs |
+| Husky | [github](https://github.com/typicode/husky) | installs the `.husky/pre-commit` git hook (fast Gitleaks scan) |
+| pnpm | [pnpm.io](https://pnpm.io) | package manager; the committed `pnpm-lock.yaml` is OSV/Trivy's input |
+| GitHub Actions | [checkout](https://github.com/actions/checkout) · [upload-artifact](https://github.com/actions/upload-artifact) | CI runners; every `uses:` is **pinned to a commit SHA**, not a floating tag |
+
+The deep scan normalizes all four scanners' output into the gate-agnostic finding schema via [`.github/scripts/normalize_findings.py`](.github/scripts/normalize_findings.py) and uploads `findings-<branch>.ndjson` for Company Brain ingestion.
+
 ## Layout
 
 ```

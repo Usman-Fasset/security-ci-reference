@@ -16,8 +16,8 @@ importers:
         specifier: 4.21.2
         version: 4.21.2
       minimist:
-        specifier: 1.2.5
-        version: 1.2.5
+        specifier: 1.2.8
+        version: 1.2.8
     devDependencies:
       '@types/express':
         specifier: 4.17.21
@@ -245,8 +245,8 @@ packages:
     engines: {node: '>=4'}
     hasBin: true
 
-  minimist@1.2.5:
-    resolution: {integrity: sha512-FM9nNUYrRBAELZQT3xeZQ7fmMOBg6nWNmJKTcgsJeaLstP/UODVpGsr5OhXhhXg6f+qtJ8uiZ+PUxkDWcgIXLw==}
+  minimist@1.2.8:
+    resolution: {integrity: sha512-2yyAR8qBkN3YuheJanUpWC5U3bb5osDywNB8RzDVlDwDHbocAJveqqj1u8+SVD7jkWT4yvsHCpWqqWqAxb0zCA==}
 
   ms@2.0.0:
     resolution: {integrity: sha512-Tpp60P6IUJDTuOq/5Z8cdskzJujfwqfOTkrwIwj7IRISpnkJnT6SyJ4PCPnGMoFjC9ddhal5KVIYtAt97ix05A==}
@@ -592,7 +592,7 @@ snapshots:
 
   mime@1.6.0: {}
 
-  minimist@1.2.5: {}
+  minimist@1.2.8: {}
 
   ms@2.0.0: {}
 

@@ -17,7 +17,7 @@
   },
   "dependencies": {
     "express": "4.21.2",
-    "minimist": "1.2.5"
+    "minimist": "1.2.8"
   },
   "pnpm": {
     "comment": "Overrides pin Express's transitive deps to patched versions so minimist@1.2.5 is the SINGLE intentional OSV plant. Without these, path-to-regexp@0.1.12 (HIGH) would also flag the deps job.",

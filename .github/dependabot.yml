@@ -1,0 +1,21 @@
+version: 2
+updates:
+  # Dependency updates (security + version). Dependabot security updates are
+  # free on every repo, public or private — they do NOT require GHAS.
+  - package-ecosystem: npm
+    directory: "/"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 10
+    labels:
+      - dependencies
+
+  # Keep the SHA-pinned actions in security.yml current. Dependabot bumps the
+  # pin to a new SHA (with the version in the comment) rather than a float.
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
+    labels:
+      - dependencies
+      - github-actions

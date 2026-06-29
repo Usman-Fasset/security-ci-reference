@@ -1,0 +1,121 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fasset.dev/siege-engine/finding.schema.json",
+  "title": "Siege Engine Finding",
+  "description": "One normalized finding emitted by any Siege Engine gate (security, performance, backward-compat, …). Deliberately gate-agnostic so all gates write the same shape and Company Brain ingests one schema. Security scanners (Gitleaks/Semgrep/OSV) are the first producers; the same record describes a perf regression or a breaking API change.",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "fingerprint",
+    "gate",
+    "tool",
+    "rule",
+    "title",
+    "severity",
+    "status",
+    "repo",
+    "branch",
+    "commit",
+    "detected_at"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "1.0",
+      "description": "Schema version. Bump on breaking field changes."
+    },
+    "fingerprint": {
+      "type": "string",
+      "description": "Stable identity of the finding across runs/branches, independent of line drift. Convention: sha256(gate|tool|rule|file|symbol-or-package). Used by Company Brain to dedupe and to track open→fixed transitions."
+    },
+    "gate": {
+      "type": "string",
+      "enum": ["security", "performance", "backward-compat", "quality", "other"],
+      "description": "Which Siege Engine gate produced this. Security is the first; the rest reuse the schema."
+    },
+    "tool": {
+      "type": "string",
+      "description": "Producing tool, e.g. gitleaks, semgrep, osv-scanner, lighthouse, api-diff."
+    },
+    "rule": {
+      "type": "string",
+      "description": "Tool-native rule/check id, e.g. github-pat, javascript.express.security.injection.tainted-sql-string, GHSA-xvch-5gv4-984h."
+    },
+    "title": {
+      "type": "string",
+      "description": "Short human-readable summary."
+    },
+    "description": {
+      "type": "string",
+      "description": "Optional longer explanation / impact."
+    },
+    "severity": {
+      "type": "string",
+      "enum": ["critical", "high", "medium", "low", "info"],
+      "description": "Normalized severity across tools. Each producer maps its native scale onto this (e.g. Semgrep ERROR→high, OSV GHSA HIGH→high)."
+    },
+    "status": {
+      "type": "string",
+      "enum": ["blocking", "open", "acknowledged", "ignored", "fixed"],
+      "description": "Lifecycle. 'blocking' failed a gate; 'open' detected by a non-blocking deep scan; 'fixed' seen-then-gone; 'acknowledged'/'ignored' triaged by a human."
+    },
+    "location": {
+      "type": "object",
+      "description": "Source location, when the finding is code-anchored. Omit for dependency findings.",
+      "additionalProperties": false,
+      "properties": {
+        "file": { "type": "string" },
+        "start_line": { "type": "integer", "minimum": 1 },
+        "end_line": { "type": "integer", "minimum": 1 }
+      },
+      "required": ["file"]
+    },
+    "package": {
+      "type": "object",
+      "description": "Affected package, when the finding is dependency-anchored (OSV). Omit for code findings.",
+      "additionalProperties": false,
+      "properties": {
+        "ecosystem": { "type": "string", "description": "e.g. npm, PyPI, Go." },
+        "name": { "type": "string" },
+        "version": { "type": "string" },
+        "fixed_version": {
+          "type": ["string", "null"],
+          "description": "First patched version, or null if none published."
+        }
+      },
+      "required": ["ecosystem", "name", "version"]
+    },
+    "repo": {
+      "type": "string",
+      "description": "owner/name, e.g. Usman-Fasset/security-ci-reference."
+    },
+    "branch": { "type": "string" },
+    "commit": {
+      "type": "string",
+      "description": "Full 40-char SHA the finding was observed at."
+    },
+    "pr": {
+      "type": ["integer", "null"],
+      "description": "PR number if detected on a pull_request run; null for branch/scheduled runs."
+    },
+    "run_url": {
+      "type": ["string", "null"],
+      "description": "CI run URL for traceability."
+    },
+    "detected_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "ISO-8601 UTC timestamp of the run that produced this record."
+    },
+    "remediation": {
+      "type": ["string", "null"],
+      "description": "Suggested fix or advisory URL."
+    },
+    "metadata": {
+      "type": "object",
+      "description": "Free-form, tool-specific extras that do not fit above. Never required for ingestion.",
+      "additionalProperties": true
+    }
+  }
+}

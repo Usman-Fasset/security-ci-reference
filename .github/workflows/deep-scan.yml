@@ -1,0 +1,78 @@
+name: Deep Scan
+
+# Layer 2: weekly, NON-BLOCKING, full scan across main + development.
+# Where the PR gate (security.yml) is fast and fails the build, this is
+# exhaustive and only reports: it runs the full rulesets plus Trivy, normalizes
+# every tool's output into the Siege Engine finding schema, and uploads the
+# findings for Company Brain ingestion. Nothing here blocks a merge.
+
+on:
+  schedule:
+    - cron: "0 6 * * 1" # Mondays 06:00 UTC
+  workflow_dispatch: # manual trigger (used to measure runtime)
+
+permissions:
+  contents: read
+
+jobs:
+  deep-scan:
+    name: Deep scan
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        branch: [main, development]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ matrix.branch }}
+          fetch-depth: 0 # full history for gitleaks
+
+      - name: Record start time
+        id: t
+        run: echo "start=$(date +%s)" >> "$GITHUB_OUTPUT"
+
+      - name: Install scanners (pinned)
+        run: |
+          curl -sSfL https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz -o gl.tgz
+          tar -xzf gl.tgz gitleaks && sudo install gitleaks /usr/local/bin/gitleaks
+          curl -sSfL https://github.com/google/osv-scanner/releases/download/v2.4.0/osv-scanner_linux_amd64 -o osv-scanner
+          sudo install osv-scanner /usr/local/bin/osv-scanner
+          curl -sSfL https://raw.githubusercontent.com/aquasecurity/trivy/v0.71.2/contrib/install.sh | sh -s -- -b /usr/local/bin v0.71.2
+          pipx install semgrep==1.168.0
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      # Each scanner is non-blocking (|| true): the deep scan reports, never fails.
+      - name: Gitleaks (full history)
+        run: gitleaks detect --source . --report-format json --report-path gitleaks.json --redact --exit-code 0 || true
+
+      - name: Semgrep (full rulesets)
+        run: |
+          semgrep scan \
+            --config p/default --config p/security-audit --config p/owasp-top-ten \
+            --config p/javascript --config p/nodejs --config p/expressjs \
+            --json --output semgrep.json --metrics off --quiet . || true
+
+      - name: OSV-Scanner (all severities)
+        run: osv-scanner --lockfile pnpm-lock.yaml --format json --output osv.json || true
+
+      - name: Trivy (vuln + secret + misconfig)
+        run: trivy fs . --scanners vuln,secret,misconfig --format json --output trivy.json --quiet || true
+
+      - name: Normalize → findings.ndjson
+        env:
+          DEEP_SCAN_BRANCH: ${{ matrix.branch }}
+        run: |
+          python3 .github/scripts/normalize_findings.py \
+            --out findings-${{ matrix.branch }}.ndjson \
+            --gitleaks gitleaks.json --semgrep semgrep.json \
+            --osv osv.json --trivy trivy.json
+
+      - name: Report runtime
+        run: echo "Deep scan (${{ matrix.branch }}) completed in $(( $(date +%s) - ${{ steps.t.outputs.start }} ))s"
+
+      - uses: actions/upload-artifact@b4b15b8c7c6ac21ea08fcf65892d2ee8f75cf882 # v4.4.3
+        with:
+          name: findings-${{ matrix.branch }}
+          path: findings-${{ matrix.branch }}.ndjson
+          if-no-files-found: warn

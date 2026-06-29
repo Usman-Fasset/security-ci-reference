@@ -20,6 +20,7 @@ second test, not the first.
 | 3 | `src/routes/diagnostics.ts:22` | Command injection (`exec` + user input) | **Semgrep** | `detect-child-process` (ERROR) | Code Scanning (CodeQL) |
 | 4 | `src/routes/users.ts:20` | SQL injection (string-concatenated query) | **Semgrep** | `tainted-sql-string` (ERROR) | Code Scanning (CodeQL) |
 | 5 | `minimist@1.2.5` (lockfile) | Prototype pollution, CVE-2021-44906 (Critical) | **OSV-Scanner** | `GHSA-xvch-5gv4-984h` | Dependabot alerts |
+| 6 | `Dockerfile` | Container runs as root, no HEALTHCHECK | **Trivy** | `DS-0002` (misconfig) | *(beyond GHAS — IaC/misconfig)* |
 
 Plus the local **Husky pre-commit hook** (`gitleaks protect --staged`) as the
 fast-feedback analogue to GHAS push protection, and **Dependabot**
@@ -28,7 +29,20 @@ both free on private repos without GHAS.
 
 ---
 
-## 2. The gate (`.github/workflows/security.yml`)
+## 2. Three layers
+
+| Layer | File | When | Blocking? | Scope |
+|---|---|---|---|---|
+| **Agent / local gate** | `scripts/gate.sh` (`pnpm gate`) | before commit / patch handoff | yes (local) | Gitleaks + focused Semgrep + OSV |
+| **PR gate** | `.github/workflows/security.yml` | every PR + push to main | **yes** | secrets + focused SAST + deps (deps only when lockfiles change) |
+| **Deep scan** | `.github/workflows/deep-scan.yml` | weekly + manual | **no** | full Gitleaks/Semgrep/OSV/**Trivy** across main + development → findings artifact |
+
+The agent gate mirrors the PR gate exactly, so **green locally ⇒ green in CI** —
+the coding agent runs `pnpm gate` before handing off a patch. The deep scan is
+non-blocking by design: every scanner runs with `|| true`, findings are
+normalized into the schema (§4) and uploaded, nothing fails the run.
+
+### The PR gate (`security.yml`)
 
 One job per scanner, each failing on its own high-severity class:
 
@@ -42,7 +56,8 @@ One job per scanner, each failing on its own high-severity class:
   `p/security-audit` + `p/owasp-top-ten` + `p/expressjs`.
 - **OSV-Scanner** — JSON output piped through `.github/scripts/osv_gate.py`,
   which fails **only on HIGH/CRITICAL** advisories (matching the "fail on high"
-  contract) while printing everything for visibility.
+  contract) while printing everything for visibility. On PRs this job runs
+  **only when `package.json`/`pnpm-lock.yaml` changed**; it always runs on push.
 
 Supply-chain hygiene: every `uses:` is **pinned to a commit SHA** with the
 version in a trailing comment (`actions/checkout@11bd719… # v4.2.2`), no

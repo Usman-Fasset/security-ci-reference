@@ -20,7 +20,7 @@
     "minimist": "1.2.6"
   },
   "pnpm": {
-    "comment": "Overrides pin Express's transitive deps to patched versions so lodash@4.17.20 is the SINGLE intentional OSV plant. Without these, path-to-regexp@0.1.12 (HIGH) would keep the deps job red after the lodash fix.",
+    "comment": "Overrides pin Express's transitive deps to patched versions so minimist@1.2.5 is the SINGLE intentional OSV plant. Without these, path-to-regexp@0.1.12 (HIGH) would also flag the deps job.",
     "overrides": {
       "path-to-regexp@0.1.12": "0.1.13",
       "qs": "6.15.2"

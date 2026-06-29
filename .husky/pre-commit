@@ -1,0 +1,13 @@
+#!/usr/bin/env sh
+# Local secret-scanning gate: catch credentials BEFORE they enter history.
+# This is the cheap, fast feedback loop that complements the CI job — the
+# closest open-source analogue to GHAS push protection.
+#
+# Scans only staged changes (--staged) so the hook stays fast.
+
+if command -v gitleaks >/dev/null 2>&1; then
+  gitleaks protect --staged --redact --verbose
+else
+  echo "gitleaks not installed — skipping local secret scan."
+  echo "Install: brew install gitleaks   (CI still enforces this gate)"
+fi

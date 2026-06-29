@@ -1,25 +1,25 @@
-import { exec } from 'child_process';
+import { execFile } from 'child_process';
 
 import { Router } from 'express';
 
 export const diagnosticsRouter = Router();
 
-// ---------------------------------------------------------------------------
-// PLANT #2 — Command injection (target: Semgrep OSS)
-//
-// User-controlled `host` is concatenated straight into a shell command and
-// run via child_process.exec. A request like
-//   GET /diagnostics/ping?host=localhost;rm -rf /
-// would execute the trailing command. Semgrep's command-injection / tainted
-// child_process rules flag this.
-//
-// Remediation (see SECURITY-DEMO.md): use execFile with an argument array and
-// validate `host` against an allowlist / hostname regex.
-// ---------------------------------------------------------------------------
-diagnosticsRouter.get('/ping', (req, res) => {
-  const host = req.query.host;
+// Allowlist-style validation: only plain hostnames/IPs are accepted.
+const HOSTNAME = /^[a-zA-Z0-9.-]{1,253}$/;
 
-  exec('ping -c 1 ' + host, (error, stdout, stderr) => {
+// REMEDIATED: command injection fixed two ways —
+//   1. execFile (no shell) with an argument array, so `host` is a single
+//      argv entry and cannot break out into the command.
+//   2. `host` is validated against a hostname allowlist before use.
+diagnosticsRouter.get('/ping', (req, res) => {
+  const host = String(req.query.host ?? '');
+
+  if (!HOSTNAME.test(host)) {
+    res.status(400).json({ error: 'invalid host' });
+    return;
+  }
+
+  execFile('ping', ['-c', '1', host], (error, stdout, stderr) => {
     if (error) {
       res.status(500).json({ error: stderr });
       return;

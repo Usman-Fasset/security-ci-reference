@@ -32,8 +32,11 @@ both free on private repos without GHAS.
 
 One job per scanner, each failing on its own high-severity class:
 
-- **Gitleaks** — `--exit-code 1`: any committed secret fails. Scans full
-  history (`fetch-depth: 0`).
+- **Gitleaks** — `--no-git --exit-code 1`: any secret in the working tree fails
+  the build. The PR gate scans the *tree being merged*, not history — a secret
+  that already exists in a parent commit must be remediated by **rotating +
+  allowlisting** (`.gitleaksignore`), not by a code change, so history scanning
+  is the daily deep scan's job, not a PR blocker.
 - **Semgrep** — `--severity ERROR --error`: only high-severity rules can fail
   the build; lower-confidence noise is excluded. Rulesets:
   `p/security-audit` + `p/owasp-top-ten` + `p/expressjs`.

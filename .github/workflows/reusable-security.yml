@@ -1,0 +1,103 @@
+name: Security (reusable)
+
+# Callable security gate — one definition, every repo calls it.
+# A repo adds a ~10-line caller (see examples/caller-security.yml) and gets:
+# secrets + SAST + dependency scanning, baseline-diffed so it only reports/blocks
+# on NEW findings, with a "what to change" summary on the PR.
+
+on:
+  workflow_call:
+    inputs:
+      mode:
+        description: "report (never fails) | block (fails on new HIGH/CRITICAL)"
+        type: string
+        default: "report"
+      scan-path:
+        type: string
+        default: "."
+      semgrep-config:
+        description: "Semgrep --config flags for this repo's stack"
+        type: string
+        default: "--config p/security-audit --config p/owasp-top-ten --config p/javascript --config p/typescript"
+      baseline:
+        description: "Path (in the caller repo) to the committed baseline of accepted findings"
+        type: string
+        default: ".security/baseline.ndjson"
+      run-trivy:
+        description: "Also run Trivy (deps+secrets+IaC). Off by default — heavy; use in deep scans."
+        type: boolean
+        default: false
+      tooling-repo:
+        description: "Repo holding the scanner scripts. Move to a FassetIO repo for org rollout."
+        type: string
+        default: "Usman-Fasset/security-ci-reference"
+      tooling-ref:
+        type: string
+        default: "main"
+
+permissions:
+  contents: read
+
+jobs:
+  security:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code to scan
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+
+      - name: Checkout scanning tooling
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          repository: ${{ inputs.tooling-repo }}
+          ref: ${{ inputs.tooling-ref }}
+          path: .security-tooling
+
+      - name: Install scanners (pinned)
+        run: |
+          curl -sSfL https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz -o gl.tgz
+          tar -xzf gl.tgz gitleaks && sudo install gitleaks /usr/local/bin/gitleaks
+          curl -sSfL https://github.com/google/osv-scanner/releases/download/v2.4.0/osv-scanner_linux_amd64 -o osv
+          sudo install osv /usr/local/bin/osv-scanner
+          pipx install semgrep==1.168.0
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          if [ "${{ inputs.run-trivy }}" = "true" ]; then
+            curl -sSfL https://raw.githubusercontent.com/aquasecurity/trivy/v0.71.2/contrib/install.sh | sh -s -- -b /usr/local/bin v0.71.2
+          fi
+
+      - name: Gitleaks (secrets)
+        run: gitleaks detect --source "${{ inputs.scan-path }}" --no-git --report-format json --report-path gitleaks.json --redact --exit-code 0 || true
+
+      - name: Semgrep (SAST)
+        run: semgrep scan ${{ inputs.semgrep-config }} --json --output semgrep.json --metrics off "${{ inputs.scan-path }}" || true
+
+      - name: OSV-Scanner (dependencies)
+        run: osv-scanner --recursive --format json --output osv.json "${{ inputs.scan-path }}" || true
+
+      - name: Trivy
+        if: ${{ inputs.run-trivy }}
+        run: trivy fs "${{ inputs.scan-path }}" --scanners vuln,secret,misconfig --format json --output trivy.json --quiet || true
+
+      - name: Normalize findings → schema
+        run: |
+          python3 .security-tooling/.github/scripts/normalize_findings.py \
+            --out findings.ndjson \
+            --gitleaks gitleaks.json --semgrep semgrep.json --osv osv.json \
+            $([ -f trivy.json ] && echo "--trivy trivy.json")
+
+      - name: Report what changed (baseline diff → PR summary)
+        run: |
+          BASE=""; [ -f "${{ inputs.baseline }}" ] && BASE="--baseline ${{ inputs.baseline }}"
+          python3 .security-tooling/.github/scripts/diff_baseline.py \
+            --current findings.ndjson $BASE \
+            --mode "${{ inputs.mode }}" --summary "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload findings (for Company Brain / triage)
+        uses: actions/upload-artifact@b4b15b8c7c6ac21ea08fcf65892d2ee8f75cf882 # v4.4.3
+        with:
+          name: security-findings
+          path: |
+            findings.ndjson
+            new-findings.ndjson
+          if-no-files-found: warn

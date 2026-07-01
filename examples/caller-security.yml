@@ -1,0 +1,19 @@
+# Copy this into a repo as .github/workflows/security.yml — the whole adoption.
+# It calls the shared reusable workflow; nothing else to maintain per repo.
+
+name: Security
+
+on:
+  pull_request:
+  push:
+    branches: [main, development]
+
+jobs:
+  security:
+    uses: Usman-Fasset/security-ci-reference/.github/workflows/reusable-security.yml@main
+    # For the org rollout, move the reusable workflow into a FassetIO repo and
+    # point here: FassetIO/security-ci/.github/workflows/reusable-security.yml@v1
+    with:
+      mode: report # start in report; flip to "block" once the baseline is committed
+      # tune per stack — RN/mobile example:
+      semgrep-config: "--config p/security-audit --config p/owasp-top-ten --config p/javascript --config p/typescript --config p/react"
